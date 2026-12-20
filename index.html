@@ -13545,6 +13545,32 @@ async function _xAltM(url,headers,body,signal,e0,host){
   if(px){var r2;try{r2=await fetch(px,{method:'POST',headers:headers,body:body,signal:signal})}catch(e2){if((signal&&signal.aborted)||!(e2 instanceof TypeError))throw e2;throw new Error('直连与跨域中转都没连上（中转：'+String((e2&&e2.message)||e2).slice(0,60)+'）'+why+'。请求地址：'+_xUrlM(url))}
     _xRouteM[host]='relay';_xNote1M(host,nm+' 不放行网页直接发送，已改走你在扩展服务 → MCP 卡填的跨域中转');return r2}
   throw _netErrM(url,e0,why)}
+/* Gemini 4 paid cache writes: native GenerateContent only. */
+function _ibG4IdM(model,ep){
+  var m=String(ep||'').match(/\/models\/([^\/:?]+):(?:streamGenerateContent|generateContent)(?:[?]|$)/i);
+  return m&&m[1]!=='{model}'?m[1]:String(model||'').trim().replace(/^models\//i,'');
+}
+function _ibG4ModelM(model,ep){
+  return /^(?:gemini-4(?:[.-]|$)|gemini-helium(?:-|$))/i.test(_ibG4IdM(model,ep));
+}
+function _ibG4BodyM(b,cfg,model,ep){
+  if(cfg.promptCache===false&&_ibG4ModelM(model,ep))b.cacheControl={mode:'OFF'};
+  return b;
+}
+/* Usage snapshots, not deltas. No documented cache-write counter yet. */
+function _ibG4UsageM(u,g){
+  var n=v=>Number.isFinite(v)&&v>=0?Math.floor(v):0;
+  if(g.promptTokenCount!=null)u._gp=n(g.promptTokenCount);
+  if(g.cachedContentTokenCount!=null)u._gc=n(g.cachedContentTokenCount);
+  if(g.candidatesTokenCount!=null)u._go=n(g.candidatesTokenCount);
+  if(g.thoughtsTokenCount!=null)u._gt=n(g.thoughtsTokenCount);
+  if(u._gp!=null){u.cr=Math.min(u._gp,u._gc||0);u.i=u._gp-u.cr;u.cw=0;u.seen=true;}
+  if(u._go!=null||u._gt!=null){u.o=(u._go||0)+(u._gt||0);u.seen=true;}
+  return u;
+}
+/* Effective date uses UTC for the local estimate; Google invoice is authoritative. */
+function _ibG4UnknownM(r){return r.g4===1&&r.g4off!==1&&r.t>=Date.UTC(2027,0,12)&&(r.i||0)>0;}
+function _ibG4AggM(a,r){a.g4native=!!(a.g4native||r.g4===1);a.g4cr=(a.g4cr||0)+(r.g4===1?(r.cr||0):0);a.g4wu=!!(a.g4wu||_ibG4UnknownM(r));}
 async function callAI(cfg,hist,sys,onDelta,signal,pa){
   const prov=PROVIDERS[cfg.provider]||PROVIDERS.custom;
   const fmt=_cfgFmtM(cfg);/* v141-p：#4 自定义服务商按地址自动识别格式 */
@@ -13602,7 +13628,7 @@ async function callAI(cfg,hist,sys,onDelta,signal,pa){
       if(u.input_tokens!=null||u.output_tokens!=null){if(u.input_tokens!=null){_u.i=u.input_tokens;_u.cr=u.cache_read_input_tokens||_u.cr;_u.cw=u.cache_creation_input_tokens||_u.cw}if(u.output_tokens!=null)_u.o=u.output_tokens;_u.seen=true}
       else if(u.prompt_tokens!=null){var _pc=(u.prompt_tokens_details&&u.prompt_tokens_details.cached_tokens)||(u.input_tokens_details&&u.input_tokens_details.cached_tokens)||u.prompt_cache_hit_tokens||0;try{if(cfg&&cfg.promptCache!==false&&!_u._lg){_u._lg=1;console.info('[IB缓存诊断] usage 原文: '+JSON.stringify(u))}}catch(e2){}_u.i=Math.max(0,(u.prompt_tokens||0)-_pc);_u.cr=_pc;_u.o=u.completion_tokens||_u.o;_u.seen=true;try{_ibCacheHintM(cfg,u.prompt_tokens||0,_pc)}catch(e3){}}
     }
-    if(j.usageMetadata){var _gc=j.usageMetadata.cachedContentTokenCount||0;_u.i=Math.max(0,(j.usageMetadata.promptTokenCount||0)-_gc);_u.cr=_gc;_u.o=(j.usageMetadata.candidatesTokenCount||0)+(j.usageMetadata.thoughtsTokenCount||0);_u.seen=true;try{if(cfg&&cfg.promptCache!==false)console.info('[IB手机缓存诊断] usage 原文(gemini): '+JSON.stringify(j.usageMetadata));_ibCacheHintM(cfg,j.usageMetadata.promptTokenCount||0,_gc)}catch(e3){}}
+    if(j.usageMetadata){var _gc=j.usageMetadata.cachedContentTokenCount||0;if(fmt==='gemini'&&_ibG4ModelM(model,url)){_ibG4UsageM(_u,j.usageMetadata);_gc=_u.cr;}else{_u.i=Math.max(0,(j.usageMetadata.promptTokenCount||0)-_gc);_u.cr=_gc;_u.o=(j.usageMetadata.candidatesTokenCount||0)+(j.usageMetadata.thoughtsTokenCount||0);_u.seen=true;}try{if(cfg&&cfg.promptCache!==false)console.info('[IB手机缓存诊断] usage 原文(gemini): '+JSON.stringify(j.usageMetadata));_ibCacheHintM(cfg,j.usageMetadata.promptTokenCount||0,_gc)}catch(e3){}}
   }catch(e){}};
   const _tkAny=_tagThink&&fmt==='anthropic'&&useWS;
   let url,headers={'Content-Type':'application/json'},body;let _aB=null,_rw9=null,_wsNew9=false,_ctrSent9=false,_upSent9=0;
@@ -13639,6 +13665,7 @@ async function callAI(cfg,hist,sys,onDelta,signal,pa){
     else url=url+'?key='+encodeURIComponent(cfg.apiKey);
     const b={contents:_histFor('gemini',hist),
       generationConfig:{maxOutputTokens:maxT}};
+    _ibG4BodyM(b,cfg,model,url);
     try{var _ef=_effPickM(cfg,pa,fmt,ep,model);if(_ef){b.generationConfig.thinkingConfig={thinkingLevel:_ef};_effSent=_ef}}catch(e){}
     if(sys)b.systemInstruction={parts:[{text:sys}]};
     if(useWS)b.tools=(b.tools||[]).concat([{google_search:{}}]);
@@ -13666,7 +13693,9 @@ async function callAI(cfg,hist,sys,onDelta,signal,pa){
   let res=await _apiPostM(url,headers,body,signal);/* v370-p：直连在网络层失败时按 _apiPostM 的顺序换路，通了的路这次运行里记住 */
   try{var _ni9=(pa&&pa._noImg)?_hist0:hist,_nImg9=(_ni9||[]).reduce(function(s9,m9){return s9+((m9&&m9.images&&m9.images.length)||0)},0);if(_nImg9){var _il9=window._ibImgDiagLog=window._ibImgDiagLog||[];_il9.push({at:Date.now(),who:(typeof cfgName==='function'?cfgName(cfg):String(cfg.id||'')),fmt:fmt,model:model,n:_nImg9,sent:!(pa&&pa._noImg),status:res.status,ok:res.ok});if(_il9.length>20)_il9.splice(0,_il9.length-20)}}catch(e){}
   if(!res.ok){
-    let errTxt=await res.text().catch(()=>'');try{var _il8=window._ibImgDiagLog;if(_il8&&_il8.length&&_il8[_il8.length-1].status===res.status&&!_il8[_il8.length-1].err)_il8[_il8.length-1].err=String(errTxt||'').replace(/\s+/g,' ').slice(0,220)}catch(e){}
+    let errTxt=await res.text().catch(()=>'');
+    if(fmt==='gemini'&&cfg.promptCache===false&&_ibG4ModelM(model,url)&&(res.status===400||res.status===422)&&/cache_?control/i.test(errTxt))throw new Error('HTTP '+res.status+'：该 Gemini 端点拒绝 cacheControl；未取消关闭写入设置重试。');
+    try{var _il8=window._ibImgDiagLog;if(_il8&&_il8.length&&_il8[_il8.length-1].status===res.status&&!_il8[_il8.length-1].err)_il8[_il8.length-1].err=String(errTxt||'').replace(/\s+/g,' ').slice(0,220)}catch(e){}
     
     if(fmt==='openai'&&res.status>=400&&res.status<500&&!(pa&&pa._orNoCc)&&_orM(ep)&&/cache_control/i.test(errTxt)&&String(body||'').indexOf('"cache_control"')>=0)return callAI(cfg,_hist0,_sys0,onDelta,signal,Object.assign({},pa||{},{_orNoCc:true}));/* OpenRouter 转到的服务商不认缓存标记 → 去掉标记重发一次 */
     if(_effSent&&!(pa&&pa._effOff)&&(res.status===400||res.status===422)&&_effRejM(fmt,errTxt)){try{_effWarnM(cfg,_effSent)}catch(e){}return callAI(cfg,_hist0,_sys0,onDelta,signal,Object.assign({},pa||{},{_effOff:true}))}/* v366-p：型号 / 中转不认所选的推理强度（400 / 422 且报错指向它）→ 去掉这一项重发一次，提示一次 */
@@ -13757,7 +13786,7 @@ async function callAI(cfg,hist,sys,onDelta,signal,pa){
       try{var _cz9=_rw9.ctr();if(_cz9)_cxCtrPutM(pa,_cz9)}catch(e){}}
     if(_noteM){const p=_parseNoteM(at);ak=p.thinking;at=p.reply}else if(_tagThink){const p=(_tkAny?_parseThinkAny:_parseThinking)(at);if(p.thinking){ak=(ak?ak+'\n':'')+p.thinking;at=p.reply}}
     ak=ak.replace(/^\s+/,'');/* v69-m t11 */
-    if(_u.seen){try{_tkRecord(cfg,{i:_u.i,cr:_u.cr,cw:_u.cw,o:_u.o})}catch(e){}}
+    if(_u.seen){try{_tkRecord(fmt==='gemini'&&_ibG4ModelM(model,url)?Object.assign({},cfg,{model:_ibG4IdM(model,url),endpoint:url}):cfg,{i:_u.i,cr:_u.cr,cw:_u.cw,o:_u.o})}catch(e){}}
     if(fmt==='anthropic')_anthFbNoteM(_fin);/* v161-p */
     if(_sErr9){const _xe=new Error(_sErr9);_xe.ibIntr=1;throw _xe}
     return{srch:_srM.end(),t:at,k:ak,u:_u.seen?{i:_u.i,o:_u.o,cr:_u.cr,cw:_u.cw}:null,fin:_fin.r,fb:_fin.fb||null,model:_fin.model||''};
@@ -13776,7 +13805,7 @@ async function callAI(cfg,hist,sys,onDelta,signal,pa){
     if(String((j&&j.stop_reason)||'')==='pause_turn'&&!(signal&&signal.aborted)){try{onDelta(full.t||'',full.k||'')}catch(e){}const _xe8=new Error('pause_turn');_xe8.ibIntr=1;throw _xe8}}/* 接满 5 次还没做完：已写的先交出去，按中途断开存 */
   if(_noteM){const p=_parseNoteM(full.t||'');full.k=p.thinking;full.t=p.reply}else if(_tagThink){const p=(_tkAny?_parseThinkAny:_parseThinking)(full.t||'');if(p.thinking){full.k=(full.k?full.k+'\n':'')+p.thinking;full.t=p.reply}}
   full.k=(full.k||'').replace(/^\s+/,'');/* v69-m t11 */
-  if(_u.seen){try{_tkRecord(cfg,{i:_u.i,cr:_u.cr,cw:_u.cw,o:_u.o})}catch(e){}}
+  if(_u.seen){try{_tkRecord(fmt==='gemini'&&_ibG4ModelM(model,url)?Object.assign({},cfg,{model:_ibG4IdM(model,url),endpoint:url}):cfg,{i:_u.i,cr:_u.cr,cw:_u.cw,o:_u.o})}catch(e){}}
   full.u=_u.seen?{i:_u.i,o:_u.o,cr:_u.cr,cw:_u.cw}:null;
   full.fin=_fin.r;full.fb=_fin.fb||null;full.model=_fin.model||'';
   if(fmt==='anthropic')_anthFbNoteM(_fin);/* v161-p */
@@ -20853,13 +20882,13 @@ async function _wsExecImageGen(cfg,prompt,size){
       else{try{gUrl=new URL(gUrl).origin+'/v1beta/models/'+model+':generateContent'}catch(e){gUrl='https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent'}}
       gUrl+=(gUrl.indexOf('?')===-1?'?':'&')+'key='+cfg.apiKey;
       var gRes=await fetch(gUrl,{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
-        body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseModalities:['TEXT','IMAGE']}})});
+        body:JSON.stringify(_ibG4BodyM({contents:[{parts:[{text:prompt}]}],generationConfig:{responseModalities:['TEXT','IMAGE']}},cfg,model,gUrl))});
       var gj=await gRes.json().catch(function(){return{}});
       if(!gRes.ok)return{ok:false,reason:'Gemini 生图请求失败（'+gRes.status+'）'+String((gj.error&&gj.error.message)||'').slice(0,160)};
       var _gParts=(gj.candidates&&gj.candidates[0]&&gj.candidates[0].content&&gj.candidates[0].content.parts)||[];
       for(var pi=0;pi<_gParts.length;pi++){var _pd=_gParts[pi].inlineData||_gParts[pi].inline_data;if(_pd&&_pd.data){b64=_pd.data;mime=_pd.mimeType||_pd.mime_type||'image/png';break}}
       if(!b64)return{ok:false,reason:'Gemini 未返回图像数据：该模型可能不支持图像输出，请在设置中把生图模型改为 gemini-2.5-flash-image 等生图型号'};
-      try{if(gj.usageMetadata&&typeof _tkRecord==='function')_tkRecord(Object.assign({},cfg,{model:model}),{i:gj.usageMetadata.promptTokenCount||0,cr:0,cw:0,o:gj.usageMetadata.candidatesTokenCount||0})}catch(e){}
+      try{if(gj.usageMetadata&&typeof _tkRecord==='function')_tkRecord(Object.assign({},cfg,{model:model,endpoint:gUrl}),_ibG4ModelM(model,gUrl)?_ibG4UsageM({i:0,cr:0,cw:0,o:0},gj.usageMetadata):{i:gj.usageMetadata.promptTokenCount||0,cr:0,cw:0,o:gj.usageMetadata.candidatesTokenCount||0})}catch(e){}
     }else{
       if(/^(qwen-image|wan)/i.test(model)&&/\baliyuncs\.com/i.test(String(cfg.endpoint||''))){
         var qUrl;try{qUrl=new URL(cfg.endpoint).origin+'/api/v1/services/aigc/multimodal-generation/generation'}catch(e){qUrl='https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'}
@@ -22958,9 +22987,9 @@ async function _tkwDraw(){
       var k=Math.floor((d0-new Date(r.t).setHours(0,0,0,0))/86400000);
       if(k>=0&&k<7)by[6-k]+=(r.i||0)+(r.o||0);
       if(r.t>=d0){t.n++;t.i+=r.i||0;t.cr+=r.cr||0;t.cw+=r.cw||0;t.o+=r.o||0;
-        var a=(models[r.m||'—']=models[r.m||'—']||{i:0,cr:0,cw:0,cwh:0,o:0});a.i+=r.i||0;a.cr+=r.cr||0;a.cw+=r.cw||0;if(r.h)a.cwh+=r.cw||0;a.o+=r.o||0}
+        var a=(models[r.m||'—']=models[r.m||'—']||{i:0,cr:0,cw:0,cwh:0,o:0});a.i+=r.i||0;a.cr+=r.cr||0;a.cw+=r.cw||0;if(r.h)a.cwh+=r.cw||0;a.o+=r.o||0;_ibG4AggM(a,r)}
     });
-    var cost=0,known=true;Object.keys(models).forEach(function(m){var c=_tkCostM(models[m],d.prices[m]);if(c==null)known=false;else cost+=c});
+    var cost=0,known=true;Object.keys(models).forEach(function(m){var c=_tkCostM(models[m],d.prices[m]);if(c==null)known=false;else{cost+=c;if(models[m].g4wu)known=false}});
     var cs=t.n?((known?'$':'\u2265 $')+cost.toFixed(cost>=10?1:2)):'';
     var hit=_cacheHitPctM(t)||0;
     var tot=_tkFmtN(t.i+t.cw+t.o),h='';
@@ -22982,7 +23011,7 @@ async function _tkwDraw(){
     el.innerHTML=h;
   }catch(e){}
 }
-async function _tkRecord(cfg,u){try{if(!u)return;u={i:Math.max(0,u.i|0),cr:Math.max(0,u.cr|0),cw:Math.max(0,u.cw|0),o:Math.max(0,u.o|0)};if(!(u.i||u.cr||u.cw||u.o))return;const d=await _tkLoad();const _r={t:Date.now(),cid:(cfg&&cfg.id)||'',m:(cfg&&cfg.model)||'',i:u.i,cr:u.cr,cw:u.cw,o:u.o};if(cfg&&cfg.cacheTtl1h&&cfg.promptCache!==false)_r.h=1;d.records.push(_r);if(d.records.length>5000)d.records.splice(0,d.records.length-5000);_tkSave();try{_tkwDraw()}catch(e2){}/* v142-p：#3 落账即刷新桌面挂件 */}catch(e){}}
+async function _tkRecord(cfg,u){try{if(!u)return;u={i:Math.max(0,u.i|0),cr:Math.max(0,u.cr|0),cw:Math.max(0,u.cw|0),o:Math.max(0,u.o|0)};if(!(u.i||u.cr||u.cw||u.o))return;const d=await _tkLoad();const _r={t:Date.now(),cid:(cfg&&cfg.id)||'',m:(cfg&&cfg.model)||'',i:u.i,cr:u.cr,cw:u.cw,o:u.o};if(cfg&&_cfgFmtM(cfg)==='gemini'&&_ibG4ModelM(cfg.model,cfg.endpoint)){_r.g4=1;_r.g4off=cfg.promptCache===false?1:0;}else if(cfg&&cfg.cacheTtl1h&&cfg.promptCache!==false)_r.h=1;d.records.push(_r);if(d.records.length>5000)d.records.splice(0,d.records.length-5000);_tkSave();try{_tkwDraw()}catch(e2){}/* v142-p：#3 落账即刷新桌面挂件 */}catch(e){}}
 let _tkRange='7d',_tkDayOff=0;
 function _tkAnchor(){const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate()).getTime()-Math.max(0,_tkDayOff|0)*86400000}
 function _tkT0(){
@@ -22995,7 +23024,7 @@ function _tkT0(){
 function _tkT1(){return _tkRange==='all'?Infinity:(_tkAnchor()+86400000)}/* 窗口末端（不含）：锚点日次日零点 */
 function _tkDayLabel(){const md=t=>{const x=new Date(t);return (x.getFullYear()!==new Date().getFullYear()?x.getFullYear()+'年':'')+(x.getMonth()+1)+'月'+x.getDate()+'日'};const a=_tkAnchor(),off=Math.max(0,_tkDayOff|0);const tail=off===0?'今天':(off===1?'昨天':off+' 天前');if(_tkRange==='today')return md(a)+'（'+tail+'）';return md(_tkT0())+' – '+md(a)+'（到'+tail+'）'}
 function _tkFmtN(n){n=n||0;if(n<1000)return String(n);if(n<1e6)return (n/1000).toFixed(1)+'k';return (n/1e6).toFixed(2)+'M'}
-function _tkCostM(a,p){if(!p||(p.i==null&&p.o==null))return null;var pi=+p.i||0,po=+p.o||0;var ch=a.cwh!=null?(+a.cwh||0):(a.h?(a.cw||0):0);return((a.i||0)*pi+(a.cr||0)*pi*0.1+(a.cw||0)*pi*1.25+ch*pi*0.75+(a.o||0)*po)/1e6}
+function _tkCostM(a,p){if(!p||(p.i==null&&p.o==null))return null;var pi=+p.i||0,po=+p.o||0;var ch=a.cwh!=null?(+a.cwh||0):(a.h?(a.cw||0):0);return((a.i||0)*pi+((a.cr||0)*0.1-(a.g4cr!=null?a.g4cr:(a.g4===1?(a.cr||0):0))*0.05)*pi+(a.cw||0)*pi*1.25+ch*pi*0.75+(a.o||0)*po)/1e6}
 async function _tkPriceM(m,k,v){const d=await _tkLoad();const pr=d.prices[m]=d.prices[m]||{};const n=parseFloat(v);if(v!==''&&isFinite(n)&&n>=0)pr[k]=n;else delete pr[k];_tkSave();renderTkM()}/* v76-m r3：单价存共用 prices 表（$/M tokens），电脑端同表即时可见 */
 async function renderTkM(){
   const seg=$('tk-seg');if(!seg)return;
@@ -23022,7 +23051,7 @@ async function renderTkM(){
    +'<div class="tks"><b>'+_tkFmtN(i)+'</b><span>输入</span></div>'
    +'<div class="tks"><b>'+_tkFmtN(o)+'</b><span>输出</span></div>'
    +'<div class="tks"><b>'+_tkFmtN(cr)+'</b><span>缓存读</span></div>'
-   +'<div class="tks"><b>'+_tkFmtN(cw)+'</b><span>缓存写</span></div>'
+   +'<div class="tks"><b>'+_tkFmtN(cw)+(rs.some(_ibG4UnknownM)?' + ?':'')+'</b><span>缓存写</span></div>'
    +'<div class="tks"><b>'+hit+'%</b><span>命中率</span></div>';
   /* 近 14 日柱状 */
   const d0=_tkAnchor();/* v263-p：14 日柱以锚点日为末端 */
@@ -23031,7 +23060,7 @@ async function renderTkM(){
   const mx=Math.max.apply(null,byDay.concat([1]));
   $('tk-chart').innerHTML=byDay.map((v,ix)=>'<i style="height:'+Math.max(3,Math.round(v/mx*46))+'px" title="'+v+'"></i>').join('')+'<span class="tk-ch-lab">近 14 日 输入+输出</span>';
   const agg=key=>{
-    const m2={};rs.forEach(r=>{const k=r[key]||'—';const a=(m2[k]=m2[k]||{n:0,i:0,cr:0,cw:0,cwh:0,o:0});a.n++;a.i+=r.i||0;a.cr+=r.cr||0;a.cw+=r.cw||0;if(r.h)a.cwh+=r.cw||0;a.o+=r.o||0/* v76-m r3：聚合补缓存写与 1h 写入量，供费用估算 */});
+    const m2={};rs.forEach(r=>{const k=r[key]||'—';const a=(m2[k]=m2[k]||{n:0,i:0,cr:0,cw:0,cwh:0,o:0});a.n++;a.i+=r.i||0;a.cr+=r.cr||0;a.cw+=r.cw||0;if(r.h)a.cwh+=r.cw||0;a.o+=r.o||0;_ibG4AggM(a,r)/* v76-m r3：聚合补缓存写与 1h 写入量，供费用估算 */});
     return Object.entries(m2).sort((a,b)=>(b[1].i+b[1].o)-(a[1].i+a[1].o));
   };
   const nmOf=cid=>{const c=[..._cfgs,..._archived].find(x=>x.id===cid);return c?cfgName(c):(cid?String(cid).slice(0,10)+'…':'—')};
@@ -23040,19 +23069,19 @@ async function renderTkM(){
   let _cost=0,_costKnown=true;
   $('tk-bymodel').innerHTML=agg('m').map(([k,a])=>{
     const pr=d.prices[k]||{};const c=_tkCostM(a,pr);
-    if(c==null)_costKnown=false;else _cost+=c;
-    return '<div class="tkb-row"><span>'+esc(k)+'</span><b>'+a.n+' 次 · 入 '+_tkFmtN(a.i+a.cw)+' · 出 '+_tkFmtN(a.o)+(c==null?'':' · $'+c.toFixed(2))+'</b></div>'
-      +'<div class="tkb-price"><input inputmode="decimal" data-tkp data-m="'+esc(k)+'" data-k="i" placeholder="输入 $/M" value="'+(pr.i!=null?pr.i:'')+'"><input inputmode="decimal" data-tkp data-m="'+esc(k)+'" data-k="o" placeholder="输出 $/M" value="'+(pr.o!=null?pr.o:'')+'"><span>'+(pr.i!=null?('缓存读 $'+(+pr.i*0.1).toFixed(2)+' · 写 $'+(+pr.i*1.25).toFixed(2)):'单价两端共用')+'</span></div>';
+    if(c==null)_costKnown=false;else{_cost+=c;if(a.g4wu)_costKnown=false;}
+    return '<div class="tkb-row"><span>'+esc(k)+'</span><b>'+a.n+' 次 · 入 '+_tkFmtN(a.i+a.cw)+' · 出 '+_tkFmtN(a.o)+(c==null?'':' · '+(a.g4wu?'≥ $':'$')+c.toFixed(2))+'</b></div>'
+      +'<div class="tkb-price"><input inputmode="decimal" data-tkp data-m="'+esc(k)+'" data-k="i" placeholder="输入 $/M" value="'+(pr.i!=null?pr.i:'')+'"><input inputmode="decimal" data-tkp data-m="'+esc(k)+'" data-k="o" placeholder="输出 $/M" value="'+(pr.o!=null?pr.o:'')+'"><span>'+(pr.i!=null?(a.g4native?('G4 缓存读 $'+(+pr.i*0.05).toFixed(2)+' · 写 $'+(+pr.i*1.25).toFixed(2)+'（新规；旧记录/中转另计）'):('缓存读 $'+(+pr.i*0.1).toFixed(2)+' · 写 $'+(+pr.i*1.25).toFixed(2))):'单价两端共用')+'</span></div>';
   }).join('')||'<div class="empty" style="padding:10px">此范围内没有记录</div>';
   $('tk-bymodel').querySelectorAll('input[data-tkp]').forEach(inp=>{if(!inp._b){inp._b=1;inp.addEventListener('change',()=>_tkPriceM(inp.dataset.m,inp.dataset.k,inp.value))}});
-  $('tk-cost').innerHTML=rs.length?('估算费用 <b>'+(_costKnown?'$'+_cost.toFixed(2):(_cost>0?'≥ $'+_cost.toFixed(2):'—'))+'</b><span style="font-size:0.68rem;color:var(--tx3)"> · 按已填单价推算'+(_costKnown?'':'（有模型未填单价）')+'</span>'):'';
+  $('tk-cost').innerHTML=rs.length?('估算费用 <b>'+(_costKnown?'$'+_cost.toFixed(2):(_cost>0?'≥ $'+_cost.toFixed(2):'—'))+'</b><span style="font-size:0.68rem;color:var(--tx3)"> · 按已填单价推算'+(_costKnown?'':'（单价或 Gemini 4 写入量未完全确认）')+'</span>'):'';
   const _dx=$('tk-detail');
   if(_dx){
     _dx.innerHTML=rs.slice(-200).reverse().map(r=>{
       const c=_tkCostM(r,d.prices[r.m]);const tmd=new Date(r.t);
       const hh=('0'+tmd.getHours()).slice(-2)+':'+('0'+tmd.getMinutes()).slice(-2);
       const dd=(Date.now()-r.t)>86400000?((tmd.getFullYear()!==new Date().getFullYear()?tmd.getFullYear()+'/':'')+(tmd.getMonth()+1)+'/'+tmd.getDate()+' '):'';
-      return '<div class="tk-ex"><span class="t">'+dd+hh+'</span><span class="m">'+esc(r.m||'—')+'</span><span class="d">入 '+_tkFmtN((r.i||0)+(r.cw||0))+'（缓存 '+_tkFmtN(r.cr||0)+'）· 出 '+_tkFmtN(r.o||0)+'</span><span class="c">'+(c==null?'—':'$'+c.toFixed(3))+'</span></div>';
+      return '<div class="tk-ex"><span class="t">'+dd+hh+'</span><span class="m">'+esc(r.m||'—')+'</span><span class="d">入 '+_tkFmtN((r.i||0)+(r.cw||0))+'（缓存 '+_tkFmtN(r.cr||0)+'）· 出 '+_tkFmtN(r.o||0)+'</span><span class="c">'+(c==null?'—':(_ibG4UnknownM(r)?'≥ $':'$')+c.toFixed(3))+'</span></div>';
     }).join('')||'<div class="empty" style="padding:10px">此范围内没有记录</div>';
   }
   const cb=$('tk-clear');
@@ -23068,11 +23097,11 @@ async function renderTkM(){
     if(!rows.length){toast('此范围内没有记录');return}
     const csvQ=v=>{v=String(v==null?'':v);return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
     const pad2=n=>('0'+n).slice(-2);
-    const lines=['时间戳ms,时间,API配置,模型,长效1h,输入未缓存,缓存读,缓存写,其中1h写入,输出,合计入,估算费用USD'];
+    const lines=['时间戳ms,时间,API配置,模型,长效1h,输入未缓存,缓存读,缓存写,其中1h写入,输出,合计入,估算费用USD,G4写入溢价未知'];
     rows.forEach(r=>{const d9=new Date(r.t);
       const ts=d9.getFullYear()+'-'+pad2(d9.getMonth()+1)+'-'+pad2(d9.getDate())+' '+pad2(d9.getHours())+':'+pad2(d9.getMinutes())+':'+pad2(d9.getSeconds());
       const c9=_tkCostM(r,doc.prices[r.m]);
-      lines.push([r.t,ts,csvQ(nmOf(r.cid)),csvQ(r.m||''),(r.h?1:0),(r.i||0),(r.cr||0),(r.cw||0),(r.h?(r.cw||0):0),(r.o||0),(r.i||0)+(r.cw||0),(c9==null?'':c9.toFixed(6))].join(','));
+      lines.push([r.t,ts,csvQ(nmOf(r.cid)),csvQ(r.m||''),(r.h?1:0),(r.i||0),(r.cr||0),(r.cw||0),(r.h?(r.cw||0):0),(r.o||0),(r.i||0)+(r.cw||0),(c9==null?'':c9.toFixed(6)),(_ibG4UnknownM(r)?1:0)].join(','));
     });
     const RN={today:'今日','7d':'近7天','30d':'近30天',all:'全部'};
     const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
