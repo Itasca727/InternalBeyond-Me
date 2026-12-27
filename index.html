@@ -4642,18 +4642,35 @@ export default{async fetch(r){if(r.method===&quot;OPTIONS&quot;)return new Respo
         <pre style="max-height:46vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:0.72rem;line-height:1.7;color:var(--tx2);background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0 0">/* InternalBeyond Mobile — ib-sw.js（Service Worker 模板 · 联网优先，离线回退）
    与手机端 HTML 放在同一目录，经 HTTPS 访问时页面会自动注册本文件。
    只接管本站的 GET 请求；发往 AI 服务商 / 中转站的请求原样放行、绝不缓存。 */
-const IB_CACHE=&#x27;ib-cache-v2&#x27;;
-self.addEventListener(&#x27;install&#x27;,function(){self.skipWaiting()});
-self.addEventListener(&#x27;activate&#x27;,function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==IB_CACHE}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});
-self.addEventListener(&#x27;fetch&#x27;,function(e){
-  if(e.request.method!==&#x27;GET&#x27;)return;
+const IB_CACHE='ib-cache-v3';
+const NAV_TIMEOUT=20000,ASSET_TIMEOUT=9000,FAST_FALLBACK=3500;
+self.addEventListener('install',function(){self.skipWaiting()});
+self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return /^ib-cache-v[0-9]+$/.test(k)&amp;&amp;k!==IB_CACHE}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});
+function withTimeout(p,ms){return new Promise(function(res,rej){var t=setTimeout(function(){rej(new Error('timeout'))},ms);p.then(function(v){clearTimeout(t);res(v)},function(e){clearTimeout(t);rej(e)})})}
+function offlinePage(){return new Response('&lt;!DOCTYPE html&gt;&lt;meta charset="utf-8"&gt;&lt;meta name="viewport" content="width=device-width,initial-scale=1"&gt;&lt;title&gt;Internal Beyond&lt;/title&gt;&lt;body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\',\'Noto Sans SC\',sans-serif;background:#eef2f8;color:#132a52"&gt;&lt;div style="text-align:center;padding:24px"&gt;&lt;div style="font-size:1.05rem;margin-bottom:10px"&gt;暂时加载不上&lt;/div&gt;&lt;div style="font-size:0.84rem;color:#3b5686;line-height:1.7"&gt;本机还没有离线副本，网络也没回应。&lt;br&gt;检查网络后点下面重试。&lt;/div&gt;&lt;button onclick="location.reload()" style="margin-top:18px;height:40px;padding:0 22px;border-radius:999px;border:1px solid rgba(120,168,222,.6);background:#fff;color:#3f74ad;font-size:0.9rem"&gt;重试&lt;/button&gt;&lt;/div&gt;&lt;/body&gt;',{status:200,headers:{'Content-Type':'text/html; charset=utf-8'}})}
+self.addEventListener('fetch',function(e){
+  if(e.request.method!=='GET')return;
   var u=new URL(e.request.url);
   if(u.origin!==self.location.origin)return;
-  e.respondWith(fetch(e.request).then(function(r){
-    if(r&amp;&amp;r.ok){var cp=r.clone();caches.open(IB_CACHE).then(function(c){c.put(e.request,cp)})}
-    return r;
-  }).catch(function(){return caches.match(e.request,{ignoreSearch:true}).then(function(m){if(m)return m;throw new Error(&#x27;offline&#x27;)})}));
-});</pre>
+  var isNav=e.request.mode==='navigate'||e.request.destination==='document';
+  var net=fetch(e.request);
+  e.waitUntil(net.then(function(r){
+    if(r&amp;&amp;r.ok){
+      var cp=r.clone();
+      return caches.open(IB_CACHE).then(function(c){return c.put(e.request,cp)});
+    }
+  }).catch(function(){}));
+  if(isNav){
+    e.respondWith(caches.match(e.request,{ignoreSearch:true,cacheName:IB_CACHE}).then(function(cached){
+      if(!cached)return withTimeout(net,NAV_TIMEOUT).catch(function(){return offlinePage()});
+      var fast=new Promise(function(res){setTimeout(function(){res(cached)},FAST_FALLBACK)});
+      return Promise.race([withTimeout(net,NAV_TIMEOUT).catch(function(){return cached}),fast]);
+    }));
+    return;
+  }
+  e.respondWith(withTimeout(net,ASSET_TIMEOUT).catch(function(){return caches.match(e.request,{ignoreSearch:true,cacheName:IB_CACHE}).then(function(m){if(m)return m;throw new Error('offline')})}));
+});
+</pre>
       </div>
       <div class="g-sec">
         <div class="g-name">第二步 · 上传到 GitHub Pages</div>
@@ -5233,18 +5250,35 @@ export default{async fetch(r){if(r.method===&quot;OPTIONS&quot;)return new Respo
         <pre style="max-height:46vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:0.72rem;line-height:1.7;color:var(--tx2);background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0 0">/* InternalBeyond Mobile — ib-sw.js（Service Worker 模板 · 联网优先，离线回退）
    与手机端 HTML 放在同一目录，经 HTTPS 访问时页面会自动注册本文件。
    只接管本站的 GET 请求；发往 AI 服务商 / 中转站的请求原样放行、绝不缓存。 */
-const IB_CACHE=&#x27;ib-cache-v2&#x27;;
-self.addEventListener(&#x27;install&#x27;,function(){self.skipWaiting()});
-self.addEventListener(&#x27;activate&#x27;,function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==IB_CACHE}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});
-self.addEventListener(&#x27;fetch&#x27;,function(e){
-  if(e.request.method!==&#x27;GET&#x27;)return;
+const IB_CACHE='ib-cache-v3';
+const NAV_TIMEOUT=20000,ASSET_TIMEOUT=9000,FAST_FALLBACK=3500;
+self.addEventListener('install',function(){self.skipWaiting()});
+self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return /^ib-cache-v[0-9]+$/.test(k)&amp;&amp;k!==IB_CACHE}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});
+function withTimeout(p,ms){return new Promise(function(res,rej){var t=setTimeout(function(){rej(new Error('timeout'))},ms);p.then(function(v){clearTimeout(t);res(v)},function(e){clearTimeout(t);rej(e)})})}
+function offlinePage(){return new Response('&lt;!DOCTYPE html&gt;&lt;meta charset="utf-8"&gt;&lt;meta name="viewport" content="width=device-width,initial-scale=1"&gt;&lt;title&gt;Internal Beyond&lt;/title&gt;&lt;body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\',\'Noto Sans SC\',sans-serif;background:#eef2f8;color:#132a52"&gt;&lt;div style="text-align:center;padding:24px"&gt;&lt;div style="font-size:1.05rem;margin-bottom:10px"&gt;暂时加载不上&lt;/div&gt;&lt;div style="font-size:0.84rem;color:#3b5686;line-height:1.7"&gt;本机还没有离线副本，网络也没回应。&lt;br&gt;检查网络后点下面重试。&lt;/div&gt;&lt;button onclick="location.reload()" style="margin-top:18px;height:40px;padding:0 22px;border-radius:999px;border:1px solid rgba(120,168,222,.6);background:#fff;color:#3f74ad;font-size:0.9rem"&gt;重试&lt;/button&gt;&lt;/div&gt;&lt;/body&gt;',{status:200,headers:{'Content-Type':'text/html; charset=utf-8'}})}
+self.addEventListener('fetch',function(e){
+  if(e.request.method!=='GET')return;
   var u=new URL(e.request.url);
   if(u.origin!==self.location.origin)return;
-  e.respondWith(fetch(e.request).then(function(r){
-    if(r&amp;&amp;r.ok){var cp=r.clone();caches.open(IB_CACHE).then(function(c){c.put(e.request,cp)})}
-    return r;
-  }).catch(function(){return caches.match(e.request,{ignoreSearch:true}).then(function(m){if(m)return m;throw new Error(&#x27;offline&#x27;)})}));
-});</pre>
+  var isNav=e.request.mode==='navigate'||e.request.destination==='document';
+  var net=fetch(e.request);
+  e.waitUntil(net.then(function(r){
+    if(r&amp;&amp;r.ok){
+      var cp=r.clone();
+      return caches.open(IB_CACHE).then(function(c){return c.put(e.request,cp)});
+    }
+  }).catch(function(){}));
+  if(isNav){
+    e.respondWith(caches.match(e.request,{ignoreSearch:true,cacheName:IB_CACHE}).then(function(cached){
+      if(!cached)return withTimeout(net,NAV_TIMEOUT).catch(function(){return offlinePage()});
+      var fast=new Promise(function(res){setTimeout(function(){res(cached)},FAST_FALLBACK)});
+      return Promise.race([withTimeout(net,NAV_TIMEOUT).catch(function(){return cached}),fast]);
+    }));
+    return;
+  }
+  e.respondWith(withTimeout(net,ASSET_TIMEOUT).catch(function(){return caches.match(e.request,{ignoreSearch:true,cacheName:IB_CACHE}).then(function(m){if(m)return m;throw new Error('offline')})}));
+});
+</pre>
       </div>
       <div class="g-sec">
         <div class="g-name">第二步 · 上传到 GitHub Pages</div>
@@ -16951,7 +16985,7 @@ function _pwaApply(){try{
     else if(!pw.safe&&has.test(v))vp.setAttribute('content',v.replace(has,''))}
 }catch(e){}}
 /* v14：GUIDE → PWA 教程页的 ib-sw.js 模板下载（与页内展示的模板逐字一致） */
-var _IB_SW_TPL="/* InternalBeyond Mobile — ib-sw.js（Service Worker 模板 · 联网优先，离线回退）\n   与手机端 HTML 放在同一目录，经 HTTPS 访问时页面会自动注册本文件。\n   只接管本站的 GET 请求；发往 AI 服务商 / 中转站的请求原样放行、绝不缓存。 */\nconst IB_CACHE='ib-cache-v2';\nself.addEventListener('install',function(){self.skipWaiting()});\nself.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==IB_CACHE}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});\nself.addEventListener('fetch',function(e){\n  if(e.request.method!=='GET')return;\n  var u=new URL(e.request.url);\n  if(u.origin!==self.location.origin)return;\n  e.respondWith(fetch(e.request).then(function(r){\n    if(r&&r.ok){var cp=r.clone();caches.open(IB_CACHE).then(function(c){c.put(e.request,cp)})}\n    return r;\n  }).catch(function(){return caches.match(e.request,{ignoreSearch:true}).then(function(m){if(m)return m;throw new Error('offline')})}));\n});";
+var _IB_SW_TPL="/* InternalBeyond Mobile \u2014 ib-sw.js\uff08Service Worker \u6a21\u677f \u00b7 \u8054\u7f51\u4f18\u5148\uff0c\u79bb\u7ebf\u56de\u9000\uff09\n   \u4e0e\u624b\u673a\u7aef HTML \u653e\u5728\u540c\u4e00\u76ee\u5f55\uff0c\u7ecf HTTPS \u8bbf\u95ee\u65f6\u9875\u9762\u4f1a\u81ea\u52a8\u6ce8\u518c\u672c\u6587\u4ef6\u3002\n   \u53ea\u63a5\u7ba1\u672c\u7ad9\u7684 GET \u8bf7\u6c42\uff1b\u53d1\u5f80 AI \u670d\u52a1\u5546 / \u4e2d\u8f6c\u7ad9\u7684\u8bf7\u6c42\u539f\u6837\u653e\u884c\u3001\u7edd\u4e0d\u7f13\u5b58\u3002 */\nconst IB_CACHE='ib-cache-v3';\nconst NAV_TIMEOUT=20000,ASSET_TIMEOUT=9000,FAST_FALLBACK=3500;\nself.addEventListener('install',function(){self.skipWaiting()});\nself.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return /^ib-cache-v[0-9]+$/.test(k)&&k!==IB_CACHE}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});\nfunction withTimeout(p,ms){return new Promise(function(res,rej){var t=setTimeout(function(){rej(new Error('timeout'))},ms);p.then(function(v){clearTimeout(t);res(v)},function(e){clearTimeout(t);rej(e)})})}\nfunction offlinePage(){return new Response('\u003c!DOCTYPE html>\u003cmeta charset=\"utf-8\">\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\u003ctitle>Internal Beyond\u003c/title>\u003cbody style=\"margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,\\'PingFang SC\\',\\'Noto Sans SC\\',sans-serif;background:#eef2f8;color:#132a52\">\u003cdiv style=\"text-align:center;padding:24px\">\u003cdiv style=\"font-size:1.05rem;margin-bottom:10px\">\u6682\u65f6\u52a0\u8f7d\u4e0d\u4e0a\u003c/div>\u003cdiv style=\"font-size:0.84rem;color:#3b5686;line-height:1.7\">\u672c\u673a\u8fd8\u6ca1\u6709\u79bb\u7ebf\u526f\u672c\uff0c\u7f51\u7edc\u4e5f\u6ca1\u56de\u5e94\u3002\u003cbr>\u68c0\u67e5\u7f51\u7edc\u540e\u70b9\u4e0b\u9762\u91cd\u8bd5\u3002\u003c/div>\u003cbutton onclick=\"location.reload()\" style=\"margin-top:18px;height:40px;padding:0 22px;border-radius:999px;border:1px solid rgba(120,168,222,.6);background:#fff;color:#3f74ad;font-size:0.9rem\">\u91cd\u8bd5\u003c/button>\u003c/div>\u003c/body>',{status:200,headers:{'Content-Type':'text/html; charset=utf-8'}})}\nself.addEventListener('fetch',function(e){\n  if(e.request.method!=='GET')return;\n  var u=new URL(e.request.url);\n  if(u.origin!==self.location.origin)return;\n  var isNav=e.request.mode==='navigate'||e.request.destination==='document';\n  var net=fetch(e.request);\n  e.waitUntil(net.then(function(r){\n    if(r&&r.ok){\n      var cp=r.clone();\n      return caches.open(IB_CACHE).then(function(c){return c.put(e.request,cp)});\n    }\n  }).catch(function(){}));\n  if(isNav){\n    e.respondWith(caches.match(e.request,{ignoreSearch:true,cacheName:IB_CACHE}).then(function(cached){\n      if(!cached)return withTimeout(net,NAV_TIMEOUT).catch(function(){return offlinePage()});\n      var fast=new Promise(function(res){setTimeout(function(){res(cached)},FAST_FALLBACK)});\n      return Promise.race([withTimeout(net,NAV_TIMEOUT).catch(function(){return cached}),fast]);\n    }));\n    return;\n  }\n  e.respondWith(withTimeout(net,ASSET_TIMEOUT).catch(function(){return caches.match(e.request,{ignoreSearch:true,cacheName:IB_CACHE}).then(function(m){if(m)return m;throw new Error('offline')})}));\n});\n";
 try{var _swb=document.getElementById('pwa-sw-dl');if(_swb)_swb.addEventListener('click',function(){try{var b=new Blob([_IB_SW_TPL],{type:'text/javascript;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='ib-sw.js';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){try{URL.revokeObjectURL(a.href)}catch(e){}},400)}catch(e){toast('此环境暂不支持下载')}})}catch(e){}
 /* 工具分区 */
 async function renderApiTools(){
