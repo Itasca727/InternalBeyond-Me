@@ -4,8 +4,8 @@ const fs=require('node:fs');
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const path=process.argv[2];
-if(!path)throw Error('Usage: node regression.cjs /path/to/patched/index.html');
-const s=fs.readFileSync(path,'utf8');
+if(!path)throw Error('Usage: node tests/gemini4-cache.cjs /path/to/patched/index.html');
+const s=fs.readFileSync(path,'utf8').replace(/\r\n/g,'\n');
 function between(a,b){const i=s.indexOf(a);assert(i>=0,a);const j=s.indexOf(b,i+a.length);assert(j>i,b);return s.slice(i,j);}
 function line(a){const x=s.split('\n').find(l=>l.includes(a));assert(x,a);return x;}
 const helpers=between('/* Gemini 4 paid cache writes:', 'async function callAI(cfg,hist,sys,onDelta,signal,pa){');
@@ -41,5 +41,108 @@ const g4={g4:1,g4off:0,t:Date.UTC(2027,0,12),i:2000,cr:18000,cw:0,o:1000};
 test('G4 known subtotal and unknown write',()=>{near(context._tkCostM(g4,p),.0079);assert(context._ibG4UnknownM(g4));assert(!context._ibG4UnknownM({...g4,g4off:1}));assert(!context._ibG4UnknownM({...g4,t:Date.UTC(2027,0,11)}));assert(!context._ibG4UnknownM({...g4,i:0}))});
 test('legacy read and 1h write unchanged',()=>{near(context._tkCostM({i:2000,cr:18000,cw:0,o:1000},p),.0088);near(context._tkCostM({i:1000,cr:1000,cw:2000,h:1,o:0},p),.0051)});
 test('mixed aggregate equals individual costs',()=>{const old={i:1000,cr:1000,cw:2000,h:1,o:0};const a={i:0,cr:0,cw:0,cwh:0,o:0};for(const r of [g4,old]){for(const k of ['i','cr','cw','o'])a[k]+=r[k]||0;if(r.h)a.cwh+=r.cw||0;context._ibG4AggM(a,r)}near(context._tkCostM(a,p),context._tkCostM(g4,p)+context._tkCostM(old,p));assert(a.g4wu)});
-test('image helper and OFF rejection guards present',()=>{assert(s.includes('JSON.stringify(_ibG4BodyM({contents:[{parts:[{text:prompt}]}]'));assert(s.includes('未取消关闭写入设置重试'));assert(s.includes('G4写入溢价未知'))});
-(async()=>{await context._tkRecord({...cfg,model:'gemini-4-neon',endpoint:ep,cacheTtl1h:true},{i:2000,cr:18000,cw:0,o:1000});await context._tkRecord({provider:'anthropic',model:'claude',cacheTtl1h:true},{i:1,cr:2,cw:3,o:4});const [a,b]=context.doc.records;assert.equal(a.g4,1);assert.equal(a.g4off,1);assert(!a.h);assert.equal(b.h,1);assert(!b.g4);console.log('PASS ledger persistence');console.log(`${passed+1} checks passed; no network/API calls`);})().catch(e=>{console.error(e);process.exitCode=1});
+test('ledger flags unknown write premium',()=>assert(s.includes('G4写入溢价未知')));
+// Exercise production transport, SSE decoder, image generation and ledger together.
+// https://aistudio.google.com/docs/caching#gemini-4-caching-pricing-changes
+// Google specifies the date. Midnight UTC is the app's estimate, not a billing SLA.
+const boundary=Date.UTC(2027,0,12);
+let now=boundary, respond;
+const calls=[];
+Object.assign(context,{
+  TextDecoder,AbortController,URL,setTimeout,clearTimeout,
+  Date:class extends Date{static now(){return now}},
+  PROVIDERS:{gemini:{format:'gemini'},anthropic:{format:'anthropic'},custom:{}},
+  _SYS_SPLIT_M:'--split--',_chatMaxTokensM:()=>256,loadOUT:async()=>{},
+  _srchMakeM:()=>({cid(){},feed(){},full(){},end(){}}),
+  _effRejM:()=>true,_effWarnM(){},_xHostM:url=>new URL(url).host,_xRouteM:{},_xNameM:()=> 'Gemini',
+  fetch:async (url,opts)=>{
+    assert.equal(opts.method,'POST');
+    calls.push({url,body:JSON.parse(opts.body)});
+    assert.equal(calls.length,1,'unexpected retry');
+    return respond();
+  }
+});
+vm.runInContext([
+  between('function sseFeed(','function memVisibleTo('),
+  between('function _sseErrM(','function _visionDeadGetM('),
+  between('async function _apiPostM(','async function _xAltM('),
+  between('function _cfgFmtM(','var _MODEL_FAM_ORDER='),
+  between('async function callAI(cfg,hist,sys,onDelta,signal,pa){','const _WS_CONT_PROMPT_M='),
+  between('async function _wsExecImageGen(','function _ibImgSlotsM(')
+].join('\n'),context);
+const model='gemini-4-neon';
+const opts={...cfg,model,endpoint:ep,streaming:false};
+const content=part=>({candidates:[{content:{parts:[part]}}]});
+const counts={promptTokenCount:100,cachedContentTokenCount:75,candidatesTokenCount:6,thoughtsTokenCount:2};
+const chat=(c,cb=()=>{})=>context.callAI(c,[{role:'user',parts:[{text:'hello'}]}],'system',cb);
+async function check(name,reply,run){
+  calls.length=0;context.doc.records=[];respond=reply;
+  await run();
+  assert.equal(calls.length,1);
+  console.log('PASS',name);passed++;
+}
+async function paths(){
+  for(const [m,flag,off] of [[model,false,true],[model,true,false],['gemini-2.5-flash-image',false,false]]){
+    await check('image '+m+' '+flag,()=>Response.json({...content({inlineData:{mimeType:'image/png',data:'AQID'}}),...usage(counts)}),async()=>{
+      const out=await context._wsExecImageGen({...opts,imageGenModel:m,promptCache:flag},'sample');
+      assert.equal(out.dataUrl,'data:image/png;base64,AQID',out.reason);
+      const [{url,body}]=calls;
+      assert.equal(new URL(url).pathname,'/v1beta/models/'+m+':generateContent');
+      assert.deepEqual(body.generationConfig,{responseModalities:['TEXT','IMAGE']});
+      assert.deepEqual(body.cacheControl,off?{mode:'OFF'}:undefined);
+      await new Promise(setImmediate);
+      const [row]=context.doc.records;
+      assert.equal(context.doc.records.length,1);assert.equal(row.m,m);assert.equal(row.cr,m===model?75:0);
+      assert.equal(row.g4off,m===model?Number(off):undefined);
+    });
+  }
+  for(const [status,field] of [[400,'cacheControl'],[422,'cache_control']]){
+    const error=()=>Response.json({error:{message:'unsupported '+field+' thinkingLevel'}},{status});
+    await check('chat rejection '+status,error,async()=>{
+      context._effPickM=()=> 'high';
+      try{await assert.rejects(chat(opts),new RegExp('HTTP '+status+'.*未取消关闭写入设置重试'))}
+      finally{context._effPickM=()=>null}
+      assert.deepEqual(calls[0].body.cacheControl,{mode:'OFF'});
+      assert.equal(context.doc.records.length,0);
+    });
+    await check('image rejection '+status,error,async()=>{
+      const out=await context._wsExecImageGen({...opts,imageGenModel:model},'sample');
+      assert.equal(out.ok,false);assert.match(out.reason,new RegExp(status+'.*'+field));
+      assert.deepEqual(calls[0].body.cacheControl,{mode:'OFF'});
+      assert.equal(context.doc.records.length,0);
+    });
+  }
+  for(const m of [model,'gemini-2.5-flash']){
+    await check('fragmented SSE '+m,()=>{
+      const events=[{...content({text:'你'}),...usage({promptTokenCount:100,cachedContentTokenCount:75})},
+        {...content({text:'好'}),...usage({candidatesTokenCount:3})},usage(m===model?{candidatesTokenCount:6,thoughtsTokenCount:2}:counts)];
+      events.push(events.at(-1));
+      const bytes=new TextEncoder().encode(events.map(e=>'data: '+JSON.stringify(e)).join('\r\n\r\n'));
+      return new Response(new ReadableStream({start(c){for(const b of bytes)c.enqueue(Uint8Array.of(b));c.close()}}));
+    },async()=>{
+      const parts=[];
+      const result=await chat({...opts,model:m,streaming:true},t=>parts.push(t));
+      assert.deepEqual(parts,['你','你好']);assert.equal(result.t,'你好');
+      assert.match(calls[0].url,/:streamGenerateContent\?.*alt=sse/);
+      assert.deepEqual(calls[0].body.cacheControl,m===model?{mode:'OFF'}:undefined);
+      assert.deepEqual(clone(result.u),{i:25,cr:75,cw:0,o:8});
+      await new Promise(setImmediate);
+      assert.equal(context.doc.records.length,1);
+      assert.equal(context.doc.records[0].g4,m===model?1:undefined);
+    });
+  }
+  for(const dt of [-1,0,1])for(const flag of [true,false]){
+    now=boundary+dt;
+    await check('JSON UTC '+dt+' cache '+flag,()=>Response.json({...content({text:'ok'}),...usage(counts)}),async()=>{
+      const result=await chat({...opts,promptCache:flag});
+      assert.equal(result.t,'ok');
+      await new Promise(setImmediate);
+      const [row]=context.doc.records;
+      assert.equal(row.t,now);assert.equal(row.cw,0);
+      assert.equal(context._ibG4UnknownM(row),flag&&dt>=0);
+      near(context._tkCostM(row,p),(25+75*.05+8*5)/1e6);
+    });
+  }
+  context.doc.records=[];
+}
+(async()=>{await paths();await context._tkRecord({...cfg,model:'gemini-4-neon',endpoint:ep,cacheTtl1h:true},{i:2000,cr:18000,cw:0,o:1000});await context._tkRecord({provider:'anthropic',model:'claude',cacheTtl1h:true},{i:1,cr:2,cw:3,o:4});const [a,b]=context.doc.records;assert.equal(a.g4,1);assert.equal(a.g4off,1);assert(!a.h);assert.equal(b.h,1);assert(!b.g4);console.log('PASS ledger persistence');console.log(`${passed+1} checks passed; no network/API calls`);})().catch(e=>{console.error(e);process.exitCode=1});
