@@ -98,10 +98,11 @@ async function paths(){
   }
   for(const [status,field] of [[400,'cacheControl'],[422,'cache_control']]){
     const error=()=>Response.json({error:{message:'unsupported '+field+' thinkingLevel'}},{status});
-    await check('chat rejection '+status,error,async()=>{
+    for(const streaming of [false,true])await check((streaming?'SSE':'JSON')+' rejection '+status,error,async()=>{
       context._effPickM=()=> 'high';
-      try{await assert.rejects(chat(opts),new RegExp('HTTP '+status+'.*未取消关闭写入设置重试'))}
+      try{await assert.rejects(chat({...opts,streaming}),new RegExp('HTTP '+status+'.*未取消关闭写入设置重试'))}
       finally{context._effPickM=()=>null}
+      assert.equal(calls[0].url.includes('streamGenerateContent'),streaming);
       assert.deepEqual(calls[0].body.cacheControl,{mode:'OFF'});
       assert.equal(context.doc.records.length,0);
     });
@@ -141,6 +142,20 @@ async function paths(){
       assert.equal(row.t,now);assert.equal(row.cw,0);
       assert.equal(context._ibG4UnknownM(row),flag&&dt>=0);
       near(context._tkCostM(row,p),(25+75*.05+8*5)/1e6);
+    });
+  }
+  for(const dt of [-1,0,1]){
+    now=boundary+dt;
+    await check('legacy JSON UTC '+dt,()=>Response.json({...content({text:'ok'}),...usage(counts)}),async()=>{
+      const result=await chat({...opts,model:'gemini-2.5-flash',promptCache:true});
+      assert.equal(result.t,'ok');
+      assert(!('cacheControl' in calls[0].body));
+      await new Promise(setImmediate);
+      assert.equal(context.doc.records.length,1);
+      const [row]=context.doc.records;
+      assert.equal(row.g4,undefined);
+      assert.equal(context._ibG4UnknownM(row),false);
+      near(context._tkCostM(row,p),(25+75*.1+8*5)/1e6);
     });
   }
   context.doc.records=[];
